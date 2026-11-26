@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+data/raw/
+data/processed/*.db
+data/processed/catalog_*.csv
+outputs/sample/
+.DS_Store

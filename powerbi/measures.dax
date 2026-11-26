@@ -1,0 +1,44 @@
+// Values in fact tables are C$ thousands, as reported to OSFI.
+
+Commercial Lending (C$B) =
+DIVIDE ( SUM ( fact_bank_month[commercial_lending] ), 1000000 )
+
+Latest Month =
+CALCULATE ( MAX ( fact_bank_month[date] ), ALL ( dim_date ) )
+
+Commercial Lending Latest (C$B) =
+CALCULATE ( [Commercial Lending (C$B)], dim_date[date] = [Latest Month] )
+
+YoY Growth =
+AVERAGE ( fact_bank_month[commercial_yoy] )
+
+Share of Big Six =
+AVERAGE ( fact_bank_month[share_of_big6] )
+
+Peer Median YoY Growth =
+VAR d = MAX ( fact_bank_month[date] )
+RETURN
+    MEDIANX (
+        FILTER (
+            ALL ( fact_bank_month ),
+            fact_bank_month[date] = d
+                && fact_bank_month[bank] <> "BMO"
+                && fact_bank_month[bank] <> "ALL"
+        ),
+        fact_bank_month[commercial_yoy]
+    )
+
+Growth Gap vs Peers (pp) =
+( [YoY Growth] - [Peer Median YoY Growth] ) * 100
+
+Stage II Share =
+AVERAGE ( fact_bank_quarter[stage2_share] )
+
+Stage III Share =
+AVERAGE ( fact_bank_quarter[stage3_share] )
+
+CRE Stage III Share =
+AVERAGE ( fact_bank_quarter[cre_stage3_share] )
+
+Commercial Share of Assets =
+DIVIDE ( SUM ( fact_bank_month[commercial_lending] ), SUM ( fact_bank_month[total_assets] ) )
