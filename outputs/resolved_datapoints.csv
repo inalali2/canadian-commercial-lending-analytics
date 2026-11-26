@@ -1,0 +1,16 @@
+return,metric,code,label,candidates,description,first_year,last_year
+M4,business_loans,0572,"M4, assets, loans, non-mortgage loans, less allowance for expected credit losses, to individuals and others for business purposes, total",3,"Non-mortgage loans to individuals and others for business purposes, net of allowances",2025,2026
+M4,nonres_mortgages,2117,"M4, assets, loans, mortgages, less allowance for expected credit losses, non-residential, total",1,"Non-residential (commercial) mortgages, net of allowances",2025,2026
+M4,total_assets,1045,"Consolidated monthly balance sheet: assets, total assets, total",1,Total assets,2025,2026
+E3,ecl_total_s1,3019,"E3, Allowances for expected credit losses, total, Stage I, Expected Credit Losses",1,"Allowance, Stage I, all loans",2025,2026
+E3,ecl_total_s2,3038,"E3, Allowances for expected credit losses, total, Stage II, Expected Credit Losses",1,"Allowance, Stage Ii, all loans",2025,2026
+E3,ecl_total_s3,3057,"E3, Allowances for expected credit losses, total, Stage III, Expected Credit Losses",1,"Allowance, Stage Iii, all loans",2025,2026
+E3,loans_total_s1,3316,"E3, Allowances for expected credit losses, total, Stage I, recorded investment",1,"Loan amount, Stage I, all loans",2025,2026
+E3,loans_total_s2,3367,"E3, Allowances for expected credit losses, total, Stage II, recorded investment",1,"Loan amount, Stage Ii, all loans",2025,2026
+E3,loans_total_s3,3418,"E3, Allowances for expected credit losses, total, Stage III, recorded investment",1,"Loan amount, Stage Iii, all loans",2025,2026
+E3,ecl_cre_s1,3016,"E3, Allowances for expected credit losses, loans, mortgage loans, non-residential, Stage I, Expected Credit Losses",1,"Allowance, Stage I, non-residential (commercial real estate) mortgages",2025,2026
+E3,ecl_cre_s2,3035,"E3, Allowances for expected credit losses, loans, mortgage loans, non-residential, Stage II, Expected Credit Losses",1,"Allowance, Stage Ii, non-residential (commercial real estate) mortgages",2025,2026
+E3,ecl_cre_s3,3054,"E3, Allowances for expected credit losses, loans, mortgage loans, non-residential, Stage III, Expected Credit Losses",1,"Allowance, Stage Iii, non-residential (commercial real estate) mortgages",2025,2026
+E3,loans_cre_s1,3313,"E3, Allowances for expected credit losses, loans, mortgage loans, non-residential, Stage I, recorded investment",1,"Loan amount, Stage I, non-residential (commercial real estate) mortgages",2025,2026
+E3,loans_cre_s2,3364,"E3, Allowances for expected credit losses, loans, mortgage loans, non-residential, Stage II, recorded investment",1,"Loan amount, Stage Ii, non-residential (commercial real estate) mortgages",2025,2026
+E3,loans_cre_s3,3415,"E3, Allowances for expected credit losses, loans, mortgage loans, non-residential, Stage III, recorded investment",1,"Loan amount, Stage Iii, non-residential (commercial real estate) mortgages",2025,2026

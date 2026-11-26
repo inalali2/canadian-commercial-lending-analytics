@@ -62,18 +62,32 @@ WITH q AS (
            SUM(CASE WHEN metric = 'ecl_total_s1' THEN value END) AS s1,
            SUM(CASE WHEN metric = 'ecl_total_s2' THEN value END) AS s2,
            SUM(CASE WHEN metric = 'ecl_total_s3' THEN value END) AS s3,
+           SUM(CASE WHEN metric = 'loans_total_s1' THEN value END) AS l1,
+           SUM(CASE WHEN metric = 'loans_total_s2' THEN value END) AS l2,
+           SUM(CASE WHEN metric = 'loans_total_s3' THEN value END) AS l3,
            SUM(CASE WHEN metric = 'ecl_cre_s1' THEN value END) AS cre_s1,
            SUM(CASE WHEN metric = 'ecl_cre_s2' THEN value END) AS cre_s2,
-           SUM(CASE WHEN metric = 'ecl_cre_s3' THEN value END) AS cre_s3
+           SUM(CASE WHEN metric = 'ecl_cre_s3' THEN value END) AS cre_s3,
+           SUM(CASE WHEN metric = 'loans_cre_s1' THEN value END) AS cre_l1,
+           SUM(CASE WHEN metric = 'loans_cre_s2' THEN value END) AS cre_l2,
+           SUM(CASE WHEN metric = 'loans_cre_s3' THEN value END) AS cre_l3
     FROM fact_osfi
-    WHERE metric LIKE 'ecl_%'
+    WHERE metric LIKE 'ecl_%' OR metric LIKE 'loans_%'
     GROUP BY bank, date
 )
 SELECT q.bank, q.date,
+       q.l1 + q.l2 + q.l3 AS gross_loans,
        q.s1 + q.s2 + q.s3 AS ecl_total,
+       -- loan based ratios: the standard way banks report credit quality
+       q.l3 * 1.0 / NULLIF(q.l1 + q.l2 + q.l3, 0) AS impaired_loan_ratio,
+       q.l2 * 1.0 / NULLIF(q.l1 + q.l2 + q.l3, 0) AS stage2_loan_share,
+       q.s3 * 1.0 / NULLIF(q.l3, 0) AS stage3_coverage,
+       (q.s1 + q.s2 + q.s3) * 10000.0 / NULLIF(q.l1 + q.l2 + q.l3, 0) AS ecl_to_loans_bps,
+       -- allowance mix
        q.s2 * 1.0 / NULLIF(q.s1 + q.s2 + q.s3, 0) AS stage2_share,
        q.s3 * 1.0 / NULLIF(q.s1 + q.s2 + q.s3, 0) AS stage3_share,
-       q.cre_s1 + q.cre_s2 + q.cre_s3 AS cre_ecl_total,
+       -- commercial real estate
+       q.cre_l3 * 1.0 / NULLIF(q.cre_l1 + q.cre_l2 + q.cre_l3, 0) AS cre_impaired_ratio,
        q.cre_s3 * 1.0 / NULLIF(q.cre_s1 + q.cre_s2 + q.cre_s3, 0) AS cre_stage3_share,
        (q.s1 + q.s2 + q.s3) * 10000.0 / NULLIF(m.total_assets, 0) AS ecl_to_assets_bps
 FROM q

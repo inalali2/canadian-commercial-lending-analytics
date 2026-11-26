@@ -29,11 +29,11 @@ Paste the measures from `measures.dax` (New measure, one at a time).
 ## 4. Page layout
 
 - **Slicers:** `dim_bank[bank]` (exclude ALL), `dim_date[fiscal_year]`.
-- **KPI cards:** Commercial Lending (C$B), YoY Growth, Share of Big Six, Stage III Share, each for the focus bank.
+- **KPI cards:** Commercial Lending (C$B), YoY Growth, Share of Big Six, Impaired Loan Ratio, each for the focus bank.
 - **Line chart:** Commercial Lending (C$B) by date, legend = bank.
 - **Line chart:** YoY Growth for BMO and Peer Median YoY Growth.
 - **100% stacked area:** Share of Big Six by bank.
-- **Clustered bar:** Stage II Share and Stage III Share by bank, latest quarter.
+- **Clustered bar:** Impaired Loan Ratio and Stage II Loan Share by bank, latest quarter.
 - **Table:** peer benchmark, one row per bank.
 
 Use BMO blue (#0079C1) for the focus bank and grey for peers, so the comparison reads at a glance.

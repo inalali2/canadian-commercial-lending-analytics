@@ -12,7 +12,7 @@ This project answers that question from public regulatory data. It pulls every C
 - **Organic growth:** one-off jumps such as acquisitions are flagged and removed, so organic growth can be read separately from headline growth.
 - **Market share:** each bank's share of Big Six and system commercial lending, and how it moved over 12 months.
 - **Balance sheet mix:** commercial lending as a share of total assets.
-- **Credit quality:** the share of loss allowances in IFRS 9 Stage II (early warning) and Stage III (impaired), in total and for commercial real estate.
+- **Credit quality:** the impaired loan ratio (Stage III), the share of loans in Stage II (early warning), and allowance coverage of impaired loans, in total and for commercial real estate.
 - **Rates:** how business loan growth moved with the Bank of Canada policy rate.
 
 Findings are written to [`outputs/insight_memo.md`](outputs/insight_memo.md). Every sentence in it is generated from the data, so it updates when the data does.
@@ -39,7 +39,7 @@ Bank of Canada Valet API ───────────┘                   
 | `dashboard/app.py` | Streamlit dashboard |
 | `powerbi/` | Power BI build guide and DAX measures |
 | `docs/data_dictionary.md` | Sources, metric definitions, views, quality rules |
-| `tests/` | 14 tests run offline on synthetic data shaped like the real returns |
+| `tests/` | 33 tests run offline on synthetic data shaped like the real returns |
 
 ## Design choices
 

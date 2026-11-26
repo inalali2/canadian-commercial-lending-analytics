@@ -47,12 +47,12 @@ FOCUS_BANK = "BMO"
 # "prefer_total" picks the label ending in ", total" when several match.
 M4_METRICS = {
     "business_loans": {
-        "pattern": r"non-mortgage loans.*less allowance.*for business",
-        "exclude": r"non-business",
+        "pattern": r"non-mortgage loans.*for business purposes",
+        "exclude": r"non[- ]business",
         "desc": "Non-mortgage loans to individuals and others for business purposes, net of allowances",
     },
     "nonres_mortgages": {
-        "pattern": r"mortgages.*less allowance.*non-residential",
+        "pattern": r"mortgages.*non-residential",
         "exclude": r"^$",
         "desc": "Non-residential (commercial) mortgages, net of allowances",
     },
@@ -63,19 +63,25 @@ M4_METRICS = {
     },
 }
 
+# E3 reports two lines per stage: the allowance ("Expected Credit Losses") and the loan
+# amount ("recorded investment"). We take both, for all loans and for commercial real estate.
+_E3_SCOPES = {
+    "total": ("allowances for expected credit losses, total, ", "all loans", False),
+    "cre": ("allowances for expected credit losses, loans, mortgage loans, non-residential, ",
+            "non-residential (commercial real estate) mortgages", True),
+}
+_E3_KINDS = {"ecl": ("expected credit losses", "allowance"), "loans": ("recorded investment", "loan amount")}
+_STAGES = {"s1": "stage i", "s2": "stage ii", "s3": "stage iii"}
 E3_METRICS = {
-    "ecl_total_s1": {"pattern": r"allowances for expected credit losses, total, stage i,", "exclude": r"^$",
-                     "desc": "Total ECL allowance, Stage I (performing)"},
-    "ecl_total_s2": {"pattern": r"allowances for expected credit losses, total, stage ii,", "exclude": r"^$",
-                     "desc": "Total ECL allowance, Stage II (significant increase in credit risk)"},
-    "ecl_total_s3": {"pattern": r"allowances for expected credit losses, total, stage iii,", "exclude": r"^$",
-                     "desc": "Total ECL allowance, Stage III (impaired)"},
-    "ecl_cre_s1": {"pattern": r"allowances for expected credit losses, loans, mortgage loans, non-residential, stage i,",
-                   "exclude": r"^$", "desc": "Non-residential mortgage ECL allowance, Stage I"},
-    "ecl_cre_s2": {"pattern": r"allowances for expected credit losses, loans, mortgage loans, non-residential, stage ii,",
-                   "exclude": r"^$", "desc": "Non-residential mortgage ECL allowance, Stage II"},
-    "ecl_cre_s3": {"pattern": r"allowances for expected credit losses, loans, mortgage loans, non-residential, stage iii,",
-                   "exclude": r"^$", "desc": "Non-residential mortgage ECL allowance, Stage III"},
+    f"{kind}_{scope}_{st}": {
+        "pattern": prefix + stage + ", " + suffix,
+        "exclude": r"^$",
+        "optional": optional or kind == "loans",
+        "desc": f"{what.capitalize()}, {stage.title()}, {scope_desc}",
+    }
+    for scope, (prefix, scope_desc, optional) in _E3_SCOPES.items()
+    for kind, (suffix, what) in _E3_KINDS.items()
+    for st, stage in _STAGES.items()
 }
 
 # Bank of Canada Valet series
@@ -85,4 +91,4 @@ BOC_SERIES = {"policy_rate": "V39079"}  # Target for the overnight rate
 # Canadian bank fiscal quarters end in Jan, Apr, Jul and Oct (fiscal year ends Oct 31).
 FISCAL_QUARTER_END_MONTH = {1: 1, 2: 4, 3: 7, 4: 10}
 
-START_YEAR = 2015
+START_YEAR = 2018  # IFRS 9 era; OSFI line items were redefined around then

@@ -1,0 +1,8 @@
+bank,is_focus,institution
+BMO,True,Bank of Montreal
+RBC,False,Royal Bank of Canada
+TD,False,The Toronto-Dominion Bank
+BNS,False,The Bank of Nova Scotia
+CIBC,False,Canadian Imperial Bank of Commerce
+NBC,False,National Bank of Canada
+ALL,False,

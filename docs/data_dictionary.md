@@ -20,8 +20,12 @@ Metrics are matched to OSFI data points by label pattern (see `cla/config.py`). 
 | `nonres_mortgages` | M4 | Non-residential (commercial) mortgages, net of allowances |
 | `total_assets` | M4 | Total assets |
 | `commercial_lending` | derived | `business_loans + nonres_mortgages` |
-| `ecl_total_s1/s2/s3` | E3 | Total expected credit loss allowance by IFRS 9 stage |
-| `ecl_cre_s1/s2/s3` | E3 | Allowance on non-residential mortgages by stage |
+| `ecl_total_s1/s2/s3` | E3 | Expected credit loss allowance by IFRS 9 stage, all loans ("Expected Credit Losses" lines) |
+| `loans_total_s1/s2/s3` | E3 | Gross loan amount by IFRS 9 stage, all loans ("recorded investment" lines) |
+| `ecl_cre_s1/s2/s3`, `loans_cre_s1/s2/s3` | E3 | The same two measures for non-residential (commercial real estate) mortgages |
+| `impaired_loan_ratio` | derived | Stage III loans / total gross loans |
+| `stage2_loan_share` | derived | Stage II loans / total gross loans (early warning) |
+| `stage3_coverage` | derived | Stage III allowance / Stage III loans |
 
 ## Curated views (`sql/views.sql`)
 
@@ -30,7 +34,7 @@ Metrics are matched to OSFI data points by label pattern (see `cla/config.py`). 
 | `v_monthly` | bank × month | business_loans, nonres_mortgages, total_assets, commercial_lending |
 | `v_growth` | bank × month | commercial_yoy, business_loans_yoy, commercial_share_of_assets |
 | `v_share` | bank × month | share_of_big6, share_of_system |
-| `v_credit` | bank × quarter | stage2_share, stage3_share, cre_stage3_share, ecl_to_assets_bps |
+| `v_credit` | bank × quarter | impaired_loan_ratio, stage2_loan_share, stage3_coverage, ecl_to_loans_bps, cre_impaired_ratio |
 
 ## IFRS 9 stages, in one line each
 
@@ -51,3 +55,9 @@ Metrics are matched to OSFI data points by label pattern (see `cla/config.py`). 
 | Big Six reconciles to all banks | Big Six total exceeds the system total |
 | Units | system total assets fall outside the expected range for C$ thousands |
 | Data is current | latest month is more than 4 months old |
+
+## Notes from the first live run
+
+- OSFI's API returns a limited number of rows per request, so every call pages until the data runs out.
+- Some codes kept their number but changed wording when IFRS 9 arrived (for example 2117, non-residential mortgages). The catalog keeps the years each label was used, and the pipeline picks the label reported today.
+- From fiscal 2018 the E3 return has two lines per stage: the allowance and the loan amount ("recorded investment"). Both are used.

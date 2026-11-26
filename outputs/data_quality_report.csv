@@ -1,0 +1,12 @@
+check,status,detail
+Peer banks mapped,PASS,all six matched exactly
+Metric definitions resolved,PASS,"15 metrics, each mapped to one current line (1 chose the total over currency splits)"
+No duplicate records,WARN,"6 duplicate filings in the source, kept the latest"
+Incomplete periods excluded,WARN,"Oct 2026 (incomplete, kept up to Sep 2026); Oct 2026 (incomplete, kept up to Jul 2026)"
+No missing values,PASS,0 blank values
+No negative balances,PASS,0 negative values
+Monthly series complete,PASS,no missing months
+Bank specific jumps over 8% explained,WARN,BMO Feb 2023 (+20% vs system +5%); RBC Apr 2024 (+15% vs system +2%); BNS May 2024 (+11% vs system +2%); NBC Feb 2025 (+25% vs system +0%)
+Big Six total reconciles to all banks,PASS,Big Six within system total every month
+Units look like C$ thousands,PASS,"latest system total assets = 10,618,954,428 (thousands)"
+Data is current,PASS,"latest month Sep 2026, 2 months old"

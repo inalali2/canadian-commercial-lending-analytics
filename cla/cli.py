@@ -40,11 +40,16 @@ def run(sample_mode: bool = False, out_dir=None, db_path=None, client=None) -> d
             client = osfi.CkanClient()
 
     m4, res_m4, _ = pull_return(client, "M4", config.M4_METRICS, "M")
-    e3, res_e3, _ = pull_return(client, "E3", config.E3_METRICS, "Q")
+    try:
+        e3, res_e3, _ = pull_return(client, "E3", config.E3_METRICS, "Q")
+    except LookupError as e:  # credit metrics are optional; balances still run
+        print(f"[E3] skipped credit metrics: {e}")
+        e3, res_e3 = m4.iloc[0:0], pd.DataFrame(columns=res_m4.columns)
     facts = pd.concat([m4, e3], ignore_index=True)
     facts = facts[facts["date"] >= f"{config.START_YEAR}-01-01"]
     facts, bank_log = osfi.map_banks(facts)
     facts = facts.dropna(subset=["bank"])
+    facts, clean_log = osfi.clean(facts)
     resolved = pd.concat([res_m4, res_e3], ignore_index=True)
 
     if sample_mode:
@@ -60,22 +65,21 @@ def run(sample_mode: bool = False, out_dir=None, db_path=None, client=None) -> d
     db.load(con, facts, bank_log, rates)
     f = analysis.load_frames(con)
 
-    checks = quality.run_checks(facts, bank_log, resolved, f["monthly"])
+    checks = quality.run_checks(facts, bank_log, resolved, f["monthly"], clean_log=clean_log)
     snap, latest, credit_date = analysis.snapshot(f)
-    lines = analysis.insights(snap, latest, credit_date, analysis.rate_sensitivity(f))
-    jump = checks[checks["check"].str.startswith("Month over month")]["detail"].iloc[0]
-    own = [j.strip() for j in jump.split(";") if j.strip().startswith(config.FOCUS_BANK + " ")]
-    if own:
-        lines.append(f"{config.FOCUS_BANK}'s series has one-off jumps ({', '.join(own)}), most likely an acquisition "
-                     "or reporting change. Growth figures that span these months overstate organic growth; the growth "
-                     "chart shows a line that removes them.")
+    events = analysis.one_off_events(f["monthly"])
+    lines = analysis.insights(snap, latest, credit_date, analysis.rate_sensitivity(f), events=events)
+
 
     out.mkdir(parents=True, exist_ok=True)
     report.charts(f, snap, out / "charts", watermark="SAMPLE DATA" if sample_mode else "")
     report.excel(out / "commercial_lending_benchmark.xlsx", snap, f, checks, resolved, bank_log, lines, latest)
     report.memo(out / "insight_memo.md", lines, snap, checks, latest, credit_date, sample_mode)
     report.powerbi(out / "powerbi", f, bank_log)
-    resolved.to_csv(config.DATA_PROCESSED / "resolved_datapoints.csv", index=False)
+    events.to_csv(out / "one_off_events.csv", index=False)
+    resolved.to_csv(out / "resolved_datapoints.csv", index=False)
+    if not sample_mode and out_dir is None:
+        resolved.to_csv(config.DATA_PROCESSED / "resolved_datapoints.csv", index=False)
     checks.to_csv(out / "data_quality_report.csv", index=False)
 
     print("\nData quality")
@@ -99,7 +103,7 @@ def discover(words: list[str]) -> None:
         print(f"[{name}] columns: {list(fmap.values())}")
         hits = osfi.labels_matching(catalog, words) if words else catalog
         for r in hits.itertuples():
-            print(f"  {r.code}  {r.label}")
+            print(f"  {r.code}  {int(r.first_year)}-{int(r.last_year)}  {r.label}")
 
 
 def main(argv=None):

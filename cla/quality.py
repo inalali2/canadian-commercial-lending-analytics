@@ -5,11 +5,10 @@ import pandas as pd
 
 from . import config
 
-JUMP_THRESHOLD = 0.20  # month over month move that needs an explanation
 
 
 def run_checks(facts: pd.DataFrame, bank_log: pd.DataFrame, resolved: pd.DataFrame,
-               monthly: pd.DataFrame, today: pd.Timestamp | None = None) -> pd.DataFrame:
+               monthly: pd.DataFrame, today: pd.Timestamp | None = None, clean_log: dict | None = None) -> pd.DataFrame:
     today = today or pd.Timestamp.today()
     out = []
 
@@ -24,13 +23,22 @@ def run_checks(facts: pd.DataFrame, bank_log: pd.DataFrame, resolved: pd.DataFra
 
     # 2. each metric resolved to a single data point
     multi = resolved[resolved["candidates"] > 1]
-    add("Metric definitions resolved", "WARN" if len(multi) else "PASS",
-        "; ".join(f"{r.metric}: picked {r.code} of {r.candidates}" for r in multi.itertuples())
-        or f"{len(resolved)} metrics, one data point each")
+    unclear = multi[~multi["label"].str.lower().str.rstrip().str.endswith("total")]
+    add("Metric definitions resolved", "WARN" if len(unclear) else "PASS",
+        "; ".join(f"{r.metric}: picked {r.code} of {r.candidates}, check the label" for r in unclear.itertuples())
+        or f"{len(resolved)} metrics, each mapped to one current line"
+        + (f" ({len(multi)} chose the total over currency splits)" if len(multi) else ""))
 
-    # 3. duplicates
-    dups = facts.duplicated(["bank", "date", "metric"]).sum()
-    add("No duplicate records", "FAIL" if dups else "PASS", f"{dups} duplicate bank/date/metric rows")
+    # 3. duplicates (removed in cleaning, keeping the latest filing)
+    clean_log = clean_log or {}
+    removed = clean_log.get("duplicates_removed", 0)
+    left = facts.duplicated(["bank", "date", "metric"]).sum()
+    add("No duplicate records", "FAIL" if left else ("WARN" if removed else "PASS"),
+        f"{left} duplicates remain" if left else
+        (f"{removed} duplicate filings in the source, kept the latest" if removed else "none found"))
+    periods = clean_log.get("periods_removed", [])
+    add("Incomplete periods excluded", "WARN" if periods else "PASS",
+        "; ".join(periods) if periods else "every period has all six banks")
 
     # 4. missing values and negatives
     nulls = facts["value"].isna().sum()
@@ -47,14 +55,12 @@ def run_checks(facts: pd.DataFrame, bank_log: pd.DataFrame, resolved: pd.DataFra
             gaps.append(f"{bank}: {n_missing}")
     add("Monthly series complete", "WARN" if gaps else "PASS", ", ".join(gaps) or "no missing months")
 
-    # 6. unusual jumps (acquisitions, reclassifications, reporting changes)
-    jumps = []
-    for bank, g in monthly.sort_values("date").groupby("bank"):
-        ch = g.set_index("date")["commercial_lending"].pct_change(fill_method=None)
-        for d, v in ch[ch.abs() > JUMP_THRESHOLD].items():
-            jumps.append(f"{bank} {d:%b %Y} ({v:+.0%})")
-    add(f"Month over month moves under {JUMP_THRESHOLD:.0%}", "WARN" if jumps else "PASS",
-        "; ".join(jumps) or "none")
+    # 6. bank specific jumps (acquisitions, reclassifications), measured against the system
+    from .analysis import EVENT_THRESHOLD, one_off_events
+    ev = one_off_events(monthly)
+    add(f"Bank specific jumps over {EVENT_THRESHOLD:.0%} explained", "WARN" if len(ev) else "PASS",
+        "; ".join(f"{r.bank} {r.date:%b %Y} ({r.change:+.0%} vs system {r.system_change:+.0%})" for r in ev.itertuples())
+        or "none")
 
     # 7. reconciliation: Big Six cannot exceed the all banks total
     piv = monthly.pivot_table(index="date", columns="bank", values="commercial_lending")

@@ -45,9 +45,10 @@ c1.metric("Commercial lending", f"C${row.commercial_lending_bn:,.0f}B", f"rank {
 c2.metric("Growth, year over year", f"{row.yoy_growth:.1%}",
           f"{(row.yoy_growth - peers.yoy_growth.median()) * 100:+.1f} pp vs peer median")
 c3.metric("Share of Big Six", f"{row.share_of_big6:.1%}", f"{row.share_change_12m_pp:+.2f} pp in 12m")
-if "stage3_share" in snap and pd.notna(row.get("stage3_share")):
-    c4.metric("Stage III share of allowances", f"{row.stage3_share:.1%}",
-              f"{(row.stage3_share - peers.stage3_share.median()) * 100:+.1f} pp vs peers", delta_color="inverse")
+if "impaired_loan_ratio" in snap and pd.notna(row.get("impaired_loan_ratio")):
+    c4.metric("Impaired loan ratio", f"{row.impaired_loan_ratio:.2%}",
+              f"{(row.impaired_loan_ratio - peers.impaired_loan_ratio.median()) * 100:+.2f} pp vs peers",
+              delta_color="inverse")
 
 
 def window(df):
@@ -73,7 +74,8 @@ with tab3:
     if cr.empty:
         st.info("No credit data loaded.")
     else:
-        metric = st.selectbox("Metric", ["stage2_share", "stage3_share", "cre_stage3_share", "ecl_to_assets_bps"])
+        metric = st.selectbox("Metric", ["impaired_loan_ratio", "stage2_loan_share", "stage3_coverage", "cre_impaired_ratio",
+                                         "ecl_to_loans_bps", "stage2_share", "stage3_share"])
         st.line_chart(window(cr).pivot_table(index="date", columns="bank", values=metric))
 with tab4:
     out = config.OUTPUTS / ("sample" if source == "Sample data" else "")

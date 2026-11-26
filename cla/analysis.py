@@ -54,6 +54,8 @@ def snapshot(f: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, pd.Timestamp, pd
             "share_of_big6": share_now,
             "share_change_12m_pp": (share_now - share_prior) * 100,
             "commercial_share_of_assets": cur["commercial_share_of_assets"],
+            "organic_yoy": organic_growth(f, bank).get(latest, np.nan),
+            "organic_cagr_3y": organic_cagr(f, bank, 3),
         })
     snap = pd.DataFrame(rows)
 
@@ -62,8 +64,9 @@ def snapshot(f: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, pd.Timestamp, pd
         crp = cr[cr["bank"].isin(PEERS)].dropna(subset=["ecl_total"])
         if not crp.empty:
             credit_date = crp["date"].max()
-            last = crp[crp["date"] == credit_date][["bank", "stage2_share", "stage3_share",
-                                                     "cre_stage3_share", "ecl_to_assets_bps"]]
+            last = crp[crp["date"] == credit_date][["bank", "impaired_loan_ratio", "stage2_loan_share",
+                                                     "stage3_coverage", "ecl_to_loans_bps", "stage2_share",
+                                                     "stage3_share", "cre_impaired_ratio", "cre_stage3_share"]]
             snap = snap.merge(last, on="bank", how="left")
     snap["rank_size"] = snap["commercial_lending_bn"].rank(ascending=False).astype(int)
     snap["rank_growth"] = snap["yoy_growth"].rank(ascending=False, na_option="bottom").astype(int)
@@ -80,18 +83,51 @@ def peer_median_growth(f) -> pd.DataFrame:
     return out.dropna(how="all")
 
 
-def organic_growth(f, bank: str = config.FOCUS_BANK, threshold: float = 0.20) -> pd.Series:
-    """Year over year growth with one-off jumps removed.
+EVENT_THRESHOLD = 0.08  # bank moves this much more than the whole system in one month
 
-    A month over month move above the threshold (an acquisition or reclassification)
-    is treated as zero organic growth for that month, then monthly growth is
-    compounded over 12 months.
+
+def one_off_events(monthly: pd.DataFrame, threshold: float = EVENT_THRESHOLD) -> pd.DataFrame:
+    """Months where one bank's commercial lending jumped far more than the system.
+
+    Comparing with the all banks total separates bank specific events (acquisitions,
+    reclassifications) from market wide moves such as the March 2020 credit line draws.
     """
+    piv = monthly.pivot_table(index="date", columns="bank", values="commercial_lending").sort_index()
+    mom = piv.pct_change(fill_method=None)
+    system = mom["ALL"] if "ALL" in mom else mom[[b for b in PEERS if b in mom]].median(axis=1)
+    rows = []
+    for b in [b for b in PEERS if b in mom]:
+        excess = mom[b] - system
+        for d in excess[excess.abs() > threshold].index:
+            rows.append({"bank": b, "date": d, "change": mom.at[d, b], "system_change": system[d],
+                         "excess": excess[d]})
+    return pd.DataFrame(rows, columns=["bank", "date", "change", "system_change", "excess"])
+
+
+def _adjusted_mom(f, bank: str) -> pd.Series:
+    """Monthly growth with one-off event months replaced by the system's growth."""
     m = f["monthly"]
-    s = m[m["bank"] == bank].sort_values("date").set_index("date")["commercial_lending"]
-    mom = s.pct_change(fill_method=None)
-    mom[mom.abs() > threshold] = 0.0
-    return (1 + mom).rolling(12).apply(lambda x: x.prod(), raw=True) - 1
+    piv = m.pivot_table(index="date", columns="bank", values="commercial_lending").sort_index()
+    mom = piv.pct_change(fill_method=None)
+    system = mom["ALL"] if "ALL" in mom else mom[[b for b in PEERS if b in mom]].median(axis=1)
+    out = mom[bank].copy()
+    ev = one_off_events(m)
+    for d in ev.loc[ev["bank"] == bank, "date"]:
+        out[d] = system[d]
+    return out
+
+
+def organic_growth(f, bank: str = config.FOCUS_BANK) -> pd.Series:
+    """Year over year growth excluding one-off events (see one_off_events)."""
+    return (1 + _adjusted_mom(f, bank)).rolling(12).apply(lambda x: x.prod(), raw=True) - 1
+
+
+def organic_cagr(f, bank: str, years: int = 3) -> float:
+    mom = _adjusted_mom(f, bank).dropna()
+    n = years * 12
+    if len(mom) < n:
+        return np.nan
+    return float((1 + mom.iloc[-n:]).prod() ** (1 / years) - 1)
 
 
 def rate_sensitivity(f) -> dict:
@@ -109,7 +145,8 @@ def rate_sensitivity(f) -> dict:
             "start": df.index.min(), "end": df.index.max()}
 
 
-def insights(snap: pd.DataFrame, latest, credit_date, rate: dict, focus: str = config.FOCUS_BANK) -> list[str]:
+def insights(snap: pd.DataFrame, latest, credit_date, rate: dict, focus: str = config.FOCUS_BANK,
+             events: pd.DataFrame | None = None) -> list[str]:
     """Plain sentences built only from the numbers above."""
     if focus not in set(snap["bank"]):
         return [f"{focus} was not found in the data."]
@@ -130,15 +167,32 @@ def insights(snap: pd.DataFrame, latest, credit_date, rate: dict, focus: str = c
     if pd.notna(b.get("cagr_3y", np.nan)):
         lines.append(f"Over three years, {focus}'s commercial lending compounded at {b.cagr_3y:+.1%} a year, "
                      f"versus a peer median of {med.cagr_3y:+.1%}.")
-    if credit_date is not None and pd.notna(b.get("stage2_share", np.nan)):
+    if pd.notna(b.get("organic_cagr_3y", np.nan)) and events is not None and len(events):
+        ev3 = events[events["date"] > latest - pd.DateOffset(years=3)]
+        who = ", ".join(f"{r.bank} ({r.date:%b %Y}, {r.change:+.0%})" for r in ev3.itertuples())
+        lines.append(
+            f"Excluding one-off jumps where a single bank grew far faster than the system in one month"
+            f"{' (' + who + ')' if who else ''}, {focus}'s organic growth was {b.organic_yoy:+.1%} over the past year "
+            f"and {b.organic_cagr_3y:+.1%} a year over three years, versus peer medians of {med.organic_yoy:+.1%} "
+            f"and {med.organic_cagr_3y:+.1%}.")
+    if credit_date is not None and pd.notna(b.get("impaired_loan_ratio", np.nan)):
+        lines.append(
+            f"Credit quality ({credit_date:%B %Y} fiscal quarter end): {b.impaired_loan_ratio:.2%} of {focus}'s loans "
+            f"are impaired (Stage III), versus a peer median of {med.impaired_loan_ratio:.2%}, and "
+            f"{b.stage2_loan_share:.1%} are in Stage II (credit risk has risen), versus {med.stage2_loan_share:.1%}.")
+        if pd.notna(b.get("stage3_coverage", np.nan)):
+            lines.append(
+                f"{focus} holds allowances equal to {b.stage3_coverage:.0%} of its impaired loans, versus a peer "
+                f"median of {med.stage3_coverage:.0%}.")
+        if pd.notna(b.get("cre_impaired_ratio", np.nan)):
+            lines.append(
+                f"In commercial real estate (non-residential mortgages), {b.cre_impaired_ratio:.2%} of {focus}'s loans "
+                f"are impaired, versus a peer median of {med.cre_impaired_ratio:.2%}.")
+    elif credit_date is not None and pd.notna(b.get("stage2_share", np.nan)):
         lines.append(
             f"Credit quality ({credit_date:%B %Y} fiscal quarter end): {b.stage2_share:.1%} of {focus}'s loss allowances "
-            f"sit in Stage II and {b.stage3_share:.1%} in Stage III (impaired), versus peer medians of "
+            f"sit in Stage II and {b.stage3_share:.1%} in Stage III, versus peer medians of "
             f"{med.stage2_share:.1%} and {med.stage3_share:.1%}.")
-        if pd.notna(b.get("cre_stage3_share", np.nan)):
-            lines.append(
-                f"For non-residential (commercial real estate) mortgages, {b.cre_stage3_share:.1%} of {focus}'s "
-                f"allowances are Stage III, versus a peer median of {med.cre_stage3_share:.1%}.")
     if rate:
         lines.append(
             f"Across all banks, the correlation between the 12 month change in the policy rate and business loan "

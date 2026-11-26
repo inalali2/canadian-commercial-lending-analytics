@@ -31,14 +31,17 @@ RETURN
 Growth Gap vs Peers (pp) =
 ( [YoY Growth] - [Peer Median YoY Growth] ) * 100
 
-Stage II Share =
-AVERAGE ( fact_bank_quarter[stage2_share] )
+Impaired Loan Ratio =
+AVERAGE ( fact_bank_quarter[impaired_loan_ratio] )
 
-Stage III Share =
-AVERAGE ( fact_bank_quarter[stage3_share] )
+Stage II Loan Share =
+AVERAGE ( fact_bank_quarter[stage2_loan_share] )
 
-CRE Stage III Share =
-AVERAGE ( fact_bank_quarter[cre_stage3_share] )
+Stage III Coverage =
+AVERAGE ( fact_bank_quarter[stage3_coverage] )
+
+CRE Impaired Ratio =
+AVERAGE ( fact_bank_quarter[cre_impaired_ratio] )
 
 Commercial Share of Assets =
 DIVIDE ( SUM ( fact_bank_month[commercial_lending] ), SUM ( fact_bank_month[total_assets] ) )

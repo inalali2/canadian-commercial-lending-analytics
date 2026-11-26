@@ -39,6 +39,8 @@ def test_stage_patterns_do_not_overlap():
     cat = pd.DataFrame(list(sample.E3_POINTS.items()), columns=["code", "label"])
     r = osfi.resolve_metrics(cat, config.E3_METRICS, "E3").set_index("metric")["code"]
     assert (r["ecl_total_s1"], r["ecl_total_s2"], r["ecl_total_s3"]) == ("3019", "3038", "3057")
+    assert (r["loans_total_s1"], r["loans_total_s2"], r["loans_total_s3"]) == ("3316", "3367", "3418")
+    assert (r["ecl_cre_s3"], r["loans_cre_s3"]) == ("3054", "3415")
 
 
 def test_unmatched_metric_raises():
@@ -85,21 +87,41 @@ def test_sql_views_growth_and_share(result):
 
 def test_quality_flags_jump(result):
     c = result["checks"].set_index("check")
-    jump = c.loc[c.index.str.startswith("Month over month")].iloc[0]
+    jump = c.loc[c.index.str.startswith("Bank specific jumps")].iloc[0]
     assert jump["status"] == "WARN" and "BMO Feb 2023" in jump["detail"]
     assert c.loc["Big Six total reconciles to all banks", "status"] == "PASS"
     assert c.loc["Peer banks mapped", "status"] == "PASS"
 
 
-def test_quality_catches_duplicates():
-    facts = pd.DataFrame({"bank": ["BMO", "BMO"], "date": pd.to_datetime(["2026-01-01"] * 2),
-                          "metric": ["total_assets"] * 2, "value": [1.0, 1.0]})
-    monthly = pd.DataFrame({"bank": ["BMO"], "date": pd.to_datetime(["2026-01-01"]),
-                            "commercial_lending": [1.0], "total_assets": [1.0]})
-    log = pd.DataFrame({"bank": ["BMO"], "institution": ["Bank of Montreal"], "match": ["exact"]})
-    res = pd.DataFrame({"metric": ["total_assets"], "code": ["1045"], "candidates": [1]})
-    c = quality.run_checks(facts, log, res, monthly, today=pd.Timestamp("2026-02-01")).set_index("check")
-    assert c.loc["No duplicate records", "status"] == "FAIL"
+def test_market_wide_move_is_not_an_event():
+    d = pd.date_range("2020-01-01", periods=4, freq="MS")
+    rows = []
+    for b in ["ALL"] + list(config.BANKS):
+        vals = [100, 100, 118, 118]  # everyone jumps together, like March 2020
+        if b == "NBC":
+            vals = [100, 100, 118, 150]  # NBC also jumps alone in April
+        rows += [{"bank": b, "date": x, "commercial_lending": v} for x, v in zip(d, vals)]
+    ev = analysis.one_off_events(pd.DataFrame(rows))
+    assert list(zip(ev["bank"], ev["date"].dt.month)) == [("NBC", 4)]
+
+
+def test_clean_removes_duplicates_and_partial_months():
+    base = []
+    for b in ["ALL"] + list(config.BANKS):
+        for d in ["2026-08-01", "2026-09-01"]:
+            for m in config.M4_METRICS:
+                base.append({"rec_id": len(base), "bank": b, "date": pd.Timestamp(d), "metric": m,
+                             "value": 1000.0 if b == "ALL" else 100.0})
+    # partial October: only the all banks total and one bank have filed
+    base += [{"rec_id": 900, "bank": "ALL", "date": pd.Timestamp("2026-10-01"), "metric": "business_loans", "value": 5.0},
+             {"rec_id": 901, "bank": "BMO", "date": pd.Timestamp("2026-10-01"), "metric": "business_loans", "value": 101.0}]
+    # a refiled record for BMO September
+    base.append({"rec_id": 950, "bank": "BMO", "date": pd.Timestamp("2026-09-01"), "metric": "business_loans", "value": 102.0})
+    f, log = osfi.clean(pd.DataFrame(base))
+    assert log["duplicates_removed"] == 1
+    assert f["date"].max() == pd.Timestamp("2026-09-01")
+    assert f.query("bank=='BMO' and metric=='business_loans'").set_index("date")["value"].iloc[-1] == 102.0
+    assert log["periods_removed"]
 
 
 def test_snapshot_and_insights(result):
@@ -122,3 +144,70 @@ def test_outputs_written(result):
               "powerbi/fact_bank_month.csv", "powerbi/dim_bank.csv", "charts/01_commercial_lending_balances.png"]:
         assert (out / p).exists(), p
     assert "SAMPLE DATA" in (out / "insight_memo.md").read_text()
+
+
+def test_catalog_prefers_current_version():
+    client = sample.FakeCkan({config.RESOURCES["M4"]: sample.make_m4()})
+    cat, fmap = osfi.build_catalog(client, config.RESOURCES["M4"])
+    assert {"first_year", "last_year"} <= set(cat.columns)
+    assert len(cat) == 7                      # every current line, across many pages
+    assert "2117" not in set(cat["code"])     # old line no longer reported
+    r = osfi.resolve_metrics(cat, config.M4_METRICS, "M4").set_index("metric")["code"]
+    assert r["nonres_mortgages"] == "0545"   # not the old 2117 line
+
+
+def test_credit_metrics_optional(tmp_path):
+    e3 = sample.make_e3()
+    e3["Data Point Address Label"] = "something unrelated"
+    client = sample.FakeCkan({config.RESOURCES["M4"]: sample.make_m4(), config.RESOURCES["E3"]: e3})
+    out = cli.run(sample_mode=True, out_dir=tmp_path / "o", db_path=tmp_path / "d.db", client=client)
+    assert len(out["snap"]) == 6
+
+
+def test_resolution_prefers_latest_when_old_line_present():
+    cat = pd.DataFrame({"code": ["2117", "0545"],
+                        "label": ["assets, loans, mortgages less allowance for impairment, non-residential, total",
+                                  "M4, assets, loans, mortgages, less allowance for expected credit losses, non-residential, total"],
+                        "first_year": [1996, 2017], "last_year": [2017, 2026]})
+    spec = {"nonres_mortgages": config.M4_METRICS["nonres_mortgages"]}
+    assert osfi.resolve_metrics(cat, spec, "M4")["code"].iloc[0] == "0545"
+
+
+def test_paging_reads_past_server_cap():
+    m4 = sample.make_m4()
+    client = sample.FakeCkan({config.RESOURCES["M4"]: m4}, page_cap=37)
+    fmap = osfi.resolve_fields(list(m4.columns))
+    raw = osfi.download(client, config.RESOURCES["M4"], ["1045"], fmap)
+    expected = m4[(m4["Data Point Address/Adresse de point de donnee"] == "1045")
+                  & (m4["Calendar Year/Annee civile"].astype(int) >= config.START_YEAR)]
+    assert len(raw) == len(expected) > 37
+
+
+@pytest.mark.parametrize("value", ["October 2026", "Oct 2026", "2026-10", "2026-10-31", "10",
+                                   "October / Octobre", "202610", "Oct-26"])
+def test_month_formats(value):
+    d = osfi.parse_month(pd.Series([value]), pd.Series(["2026"])).iloc[0]
+    assert (d.year, d.month) == (2026, 10)
+
+
+@pytest.mark.parametrize("value", ["Q4 - 2026", "Q4", "4", "2026Q4"])
+def test_quarter_formats(value):
+    d = osfi.parse_quarter(pd.Series([value]), pd.Series(["2026"])).iloc[0]
+    assert (d.year, d.month) == (2026, 10)
+
+
+def test_unreadable_dates_fail_loudly():
+    raw = sample.make_m4(start="2026-01-01", end="2026-01-01")
+    raw["Calendar Month/Mois civil"] = "???"
+    raw["Calendar Year/Annee civile"] = "n/a"
+    fmap = osfi.resolve_fields(list(raw.columns))
+    with pytest.raises(ValueError, match="Example values"):
+        osfi.tidy(raw, fmap, pd.DataFrame({"code": ["1045"], "metric": ["total_assets"]}), "M")
+
+
+def test_credit_ratios(result):
+    con = sqlite3.connect(result["db"])
+    c = db.query(con, "SELECT * FROM v_credit WHERE bank='BMO' ORDER BY date").iloc[-1]
+    assert 0 < c["impaired_loan_ratio"] < 0.05
+    assert c["stage2_loan_share"] > c["impaired_loan_ratio"]
+    assert any("impaired" in l for l in result["lines"])

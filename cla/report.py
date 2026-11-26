@@ -70,20 +70,18 @@ def charts(f: dict, snap: pd.DataFrame, out: Path, watermark: str = "") -> list[
     ax.legend(ncol=6, frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.08))
     save(fig, "03_market_share.png")
 
-    if "stage2_share" in snap and snap["stage2_share"].notna().any():
-        s = snap.set_index("bank")[["stage2_share", "stage3_share"]].sort_values("stage3_share")
-        fig, ax = plt.subplots(figsize=(9, 4.5))
-        y = range(len(s))
-        ax.barh(y, s["stage2_share"], color="#F2C14E", label="Stage II")
-        ax.barh(y, s["stage3_share"], left=s["stage2_share"], color="#D1495B", label="Stage III (impaired)")
-        ax.set_yticks(list(y))
-        ax.set_yticklabels(s.index)
-        for t in ax.get_yticklabels():
-            if t.get_text() == config.FOCUS_BANK:
-                t.set_fontweight("bold"); t.set_color(BMO_BLUE)
-        ax.xaxis.set_major_formatter(mtick.PercentFormatter(1.0))
-        _style(ax, "Share of loss allowances in Stage II and III (latest quarter)")
-        ax.legend(frameon=False)
+    if "impaired_loan_ratio" in snap and snap["impaired_loan_ratio"].notna().any():
+        s = snap.set_index("bank")[["impaired_loan_ratio", "stage2_loan_share"]].sort_values("impaired_loan_ratio")
+        fig, axes = plt.subplots(1, 2, figsize=(10, 4.5), sharey=True)
+        for ax, col, title, color in [(axes[0], "impaired_loan_ratio", "Impaired loans (Stage III)", "#D1495B"),
+                                      (axes[1], "stage2_loan_share", "Loans in Stage II", "#F2C14E")]:
+            colors = [BMO_BLUE if b == config.FOCUS_BANK else color for b in s.index]
+            ax.barh(s.index, s[col], color=colors)
+            ax.xaxis.set_major_formatter(mtick.PercentFormatter(1.0, decimals=1))
+            for i, v in enumerate(s[col]):
+                ax.text(v, i, f" {v:.2%}", va="center", fontsize=8)
+            _style(ax, title)
+        fig.suptitle("Credit quality, share of gross loans (latest quarter)", x=0.02, ha="left", fontweight="bold")
         save(fig, "04_credit_quality.png")
 
     r, g = f["rates"], f["growth"]
@@ -105,8 +103,9 @@ def charts(f: dict, snap: pd.DataFrame, out: Path, watermark: str = "") -> list[
 
 def excel(path: Path, snap, f, quality, resolved, bank_log, lines, latest) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    pct_cols = {"yoy_growth", "cagr_3y", "share_of_big6", "commercial_share_of_assets",
-                "stage2_share", "stage3_share", "cre_stage3_share"}
+    pct_cols = {"yoy_growth", "cagr_3y", "organic_yoy", "organic_cagr_3y", "share_of_big6", "commercial_share_of_assets", "impaired_loan_ratio",
+                "stage2_loan_share", "stage3_coverage", "stage2_share", "stage3_share", "cre_impaired_ratio",
+                "cre_stage3_share"}
     with pd.ExcelWriter(path, engine="openpyxl") as xw:
         pd.DataFrame({"Key findings": lines}).to_excel(xw, sheet_name="Summary", index=False)
         snap.to_excel(xw, sheet_name="Peer benchmark", index=False)
@@ -138,20 +137,24 @@ def excel(path: Path, snap, f, quality, resolved, bank_log, lines, latest) -> No
 
 def memo(path: Path, lines, snap, quality, latest, credit_date, sample: bool) -> None:
     fmt = snap.copy()
-    for c in ["yoy_growth", "cagr_3y", "share_of_big6", "commercial_share_of_assets",
-              "stage2_share", "stage3_share", "cre_stage3_share"]:
+    for c in ["yoy_growth", "cagr_3y", "organic_yoy", "organic_cagr_3y", "share_of_big6",
+              "commercial_share_of_assets", "stage2_loan_share",
+              "stage3_coverage", "stage2_share", "stage3_share", "cre_stage3_share"]:
         if c in fmt:
             fmt[c] = fmt[c].map(lambda v: "" if pd.isna(v) else f"{v:.1%}")
+    for c in ["impaired_loan_ratio", "cre_impaired_ratio"]:
+        if c in fmt:
+            fmt[c] = fmt[c].map(lambda v: "" if pd.isna(v) else f"{v:.2%}")
     for c in ["commercial_lending_bn", "business_loans_bn"]:
         fmt[c] = fmt[c].map(lambda v: "" if pd.isna(v) else f"{v:,.1f}")
     fmt["share_change_12m_pp"] = fmt["share_change_12m_pp"].map(lambda v: "" if pd.isna(v) else f"{v:+.2f}")
-    cols = ["bank", "commercial_lending_bn", "yoy_growth", "cagr_3y", "share_of_big6",
-            "share_change_12m_pp", "commercial_share_of_assets"] + [c for c in ["stage2_share", "stage3_share"] if c in fmt]
+    cols = ["bank", "commercial_lending_bn", "yoy_growth", "organic_yoy", "cagr_3y", "organic_cagr_3y", "share_of_big6",
+            "share_change_12m_pp", "commercial_share_of_assets"] + [c for c in ["impaired_loan_ratio", "stage2_loan_share"] if c in fmt]
     table = fmt[cols].rename(columns={
         "bank": "Bank", "commercial_lending_bn": "Commercial lending (C$B)", "yoy_growth": "YoY growth",
-        "cagr_3y": "3 yr CAGR", "share_of_big6": "Share of Big Six", "share_change_12m_pp": "Share change, 12m (pp)",
-        "commercial_share_of_assets": "% of assets", "stage2_share": "Stage II share of ECL",
-        "stage3_share": "Stage III share of ECL"})
+        "cagr_3y": "3 yr CAGR", "organic_yoy": "Organic YoY", "organic_cagr_3y": "Organic 3 yr CAGR", "share_of_big6": "Share of Big Six", "share_change_12m_pp": "Share change, 12m (pp)",
+        "commercial_share_of_assets": "% of assets", "impaired_loan_ratio": "Impaired loans",
+        "stage2_loan_share": "Stage II loans"})
     warn = quality[quality["status"] != "PASS"]
     banner = "> **SAMPLE DATA. These numbers are synthetic and only show the format.**\n\n" if sample else ""
     md = [
@@ -184,8 +187,11 @@ def memo(path: Path, lines, snap, quality, latest, credit_date, sample: bool) ->
         "",
         "- Commercial lending = non-mortgage loans to individuals and others for business purposes plus non-residential "
         "mortgages, both net of allowances, from each bank's consolidated M4 return.",
-        "- M4 is consolidated, so balances include foreign operations (for BMO, its U.S. business). Large jumps flagged "
-        "above usually reflect acquisitions or reporting changes, not organic growth.",
+        "- M4 is consolidated, so balances include foreign operations (for BMO, its U.S. business).",
+        "- Organic growth replaces any month where one bank grew more than 8 percentage points faster than the whole "
+        "system with the system's growth that month. This removes acquisitions and reclassifications while keeping "
+        "market wide moves such as the March 2020 credit line draws. Events are listed in one_off_events.csv.",
+        "- The newest month or quarter is excluded until every Big Six bank has filed it.",
         "- Credit metrics use fiscal quarter ends (January, April, July, October).",
         "- Correlation is not causation; the rate result describes co-movement only.",
     ]
